@@ -1,0 +1,28 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Init {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+}
+
+model BridgeTransaction {
+  id        String   @id @default(uuid())
+  amount    String
+  account   String
+  txHash    String   @unique
+  timestamp DateTime
+
+  @@index([account])
+  @@index([timestamp])
+}
