@@ -6,3 +6,6 @@
 .DS_Store
 out
 *.log
+
+# Prisma / local DB
+backend/prisma/dev.db
