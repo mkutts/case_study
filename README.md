@@ -1,96 +1,91 @@
-USDC Bridge — Sepolia → Arbitrum Sepolia
+# USDC Bridge — Sepolia → Arbitrum Sepolia
 
-This project implements a simple USDC bridge using Stargate V2 with a Next.js frontend and a NestJS backend for transaction logging.
+This project implements a simple USDC bridge using **Stargate V2**, built as a **pnpm monorepo** with a **Next.js frontend** and a **NestJS backend** for transaction logging.
 
-TECH STACK
+---
 
-Frontend
+## Tech Stack
 
-Next.js (App Router)
+### Frontend
+- Next.js (App Router)
+- Wagmi + Viem
+- MetaMask
+- Stargate V2
 
-Wagmi + Viem
+### Backend
+- NestJS
+- Prisma
+- SQLite (local development)
 
-MetaMask
+---
 
-Stargate V2
+## Features
 
-Backend
+- Connect wallet (MetaMask)
+- View USDC balance
+- Mint mock USDC via faucet (Sepolia)
+- Approve USDC spending cap
+- Bridge USDC from Sepolia to Arbitrum Sepolia
+- View recent bridge transactions logged via backend API
 
-NestJS
+---
 
-Prisma
+## Prerequisites
 
-SQLite (local development)
+- Node.js 18 or higher  
+- pnpm  
+- MetaMask browser wallet  
+- Sepolia ETH for gas fees  
 
-FEATURES
+---
 
-Connect wallet (MetaMask)
+## Setup & Run (Monorepo)
 
-View USDC balance
+All commands are run from the **repository root**.
 
-Mint mock USDC via faucet (Sepolia)
+### 1. Install dependencies
 
-Approve USDC spending cap
+`pnpm install`
 
-Bridge USDC from Sepolia to Arbitrum Sepolia
+---
 
-View recent bridge transactions logged via backend API
+### 2. Run database migrations
 
-PREREQUISITES
+`pnpm -C backend prisma migrate deploy`
 
-Node.js 18 or higher
+---
 
-pnpm
+### 3. Start the application
 
-MetaMask browser wallet
+`pnpm start:dev`
 
-Sepolia ETH for gas fees
+This command starts **both services concurrently**:
 
-SETUP AND RUN
+- Frontend: http://localhost:3000  
+- Backend API: http://localhost:3001  
 
-Backend
+---
 
-Install dependencies
-pnpm -C backend install
+## Optional: Run Services Independently
 
-Run database migrations
-pnpm -C backend prisma migrate deploy
+`pnpm -C backend start:dev`  
+`pnpm -C frontend dev`
 
-Start the backend server
-pnpm -C backend start:dev
+---
 
-Backend runs at:
-http://localhost:3001
+## Notes & Assumptions
 
-Frontend
+- The project uses a **mock USDC faucet contract on Sepolia** for testing.
+- The local SQLite database file (`backend/prisma/dev.db`) is intentionally excluded from version control.
+- Environment variables are not committed and must be provided locally.
+- Only **Sepolia → Arbitrum Sepolia** bridging is implemented.
+- Reverse bridging was considered but intentionally left out of scope to keep the case study focused.
 
-Install dependencies
-pnpm -C frontend install
+---
 
-Start the frontend development server
-pnpm -C frontend dev
+## Future Improvements
 
-Frontend runs at:
-http://localhost:3000
-
-NOTES AND ASSUMPTIONS
-
-The project uses a mock USDC faucet contract on Sepolia for testing.
-
-The local SQLite database file (dev.db) is intentionally excluded from version control.
-
-Environment variables are not committed and must be provided locally.
-
-Only Sepolia → Arbitrum Sepolia bridging is implemented.
-
-Reverse bridging was considered but intentionally left out of scope to keep the case study focused.
-
-FUTURE IMPROVEMENTS
-
-Bidirectional bridging
-
-Production-ready database (PostgreSQL)
-
-Faucet rate limiting
-
-Enhanced UX around fee estimation and transaction states
+- Bidirectional bridging  
+- Production-ready database (PostgreSQL)  
+- Faucet rate limiting  
+- Enhanced UX around fee estimation and transaction states
