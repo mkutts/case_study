@@ -2,6 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ARB_SEPOLIA_EID,
+  STARGATE_POOL_USDC,
+  SEPOLIA_TX,
+  ARBSEPOLIA_TX,
+  ZERO_ADDR,
+  stargateAbi,
+  stargatePoolAbi,
+} from '@/lib/stargate'
+import {
   useAccount,
   useConnect,
   useDisconnect,
@@ -14,7 +23,6 @@ import {
   usePublicClient,
 } from 'wagmi'
 import { injected } from 'wagmi/connectors'
-import { sepolia, arbitrumSepolia } from 'wagmi/chains'
 import {
   erc20Abi,
   parseUnits,
@@ -25,14 +33,10 @@ import {
   toHex,
   isHex,
 } from 'viem'
+import { sepolia } from 'wagmi/chains'
 import { Options } from '@layerzerolabs/lz-v2-utilities'
 import { Toaster, toast } from 'sonner'
-
-// --- Constants (testnet addresses) ---
-const STARGATE_POOL_USDC = {
-  [sepolia.id]: '0x4985b8fcEA3659FD801a5b857dA1D00e985863F0',
-  [arbitrumSepolia.id]: '0x543BdA7c6cA4384FE90B1F5929bb851F52888983',
-} as const
+import { useBridgeTransactions, useCreateBridgeTransaction } from '@/hooks/useBridgeTransactions'
 
 // ✅ Mock USDC faucet token you provided
 const FAUCET_TOKEN = '0x2F6F07CDcf3588944Bf4C42aC74ff24bF56e7590' as const
@@ -48,139 +52,6 @@ const faucetAbi = [
       { name: '_qty', type: 'uint256' },
     ],
     outputs: [],
-  },
-] as const
-
-const ARB_SEPOLIA_EID = 40231n
-const ZERO_ADDR = '0x0000000000000000000000000000000000000000' as const
-
-// Explorers (trust signals)
-const SEPOLIA_TX = 'https://sepolia.etherscan.io/tx/'
-const ARBSEPOLIA_TX = 'https://sepolia.arbiscan.io/tx/'
-
-// --- Stargate Pool ABI subset (add token()) ---
-const stargatePoolAbi = [
-  {
-    type: 'function',
-    name: 'token',
-    stateMutability: 'view',
-    inputs: [],
-    outputs: [{ name: '', type: 'address' }],
-  },
-] as const
-
-// --- Stargate V2 ABI subset ---
-const stargateAbi = [
-  {
-    type: 'function',
-    name: 'quoteOFT',
-    stateMutability: 'view',
-    inputs: [
-      {
-        name: 'param',
-        type: 'tuple',
-        components: [
-          { name: 'dstEid', type: 'uint32' },
-          { name: 'to', type: 'bytes32' },
-          { name: 'amountLD', type: 'uint256' },
-          { name: 'minAmountLD', type: 'uint256' },
-          { name: 'extraOptions', type: 'bytes' },
-          { name: 'composeMsg', type: 'bytes' },
-          { name: 'oftCmd', type: 'bytes' },
-        ],
-      },
-    ],
-    outputs: [
-      {
-        name: 'limit',
-        type: 'tuple',
-        components: [
-          { name: 'minAmountLD', type: 'uint256' },
-          { name: 'maxAmountLD', type: 'uint256' },
-        ],
-      },
-      {
-        name: 'fees',
-        type: 'tuple[]',
-        components: [
-          { name: 'feeAmountLD', type: 'int256' },
-          { name: 'description', type: 'string' },
-        ],
-      },
-      {
-        name: 'receipt',
-        type: 'tuple',
-        components: [
-          { name: 'amountSentLD', type: 'uint256' },
-          { name: 'amountReceivedLD', type: 'uint256' },
-        ],
-      },
-    ],
-  },
-  {
-    type: 'function',
-    name: 'quoteSend',
-    stateMutability: 'view',
-    inputs: [
-      {
-        name: 'param',
-        type: 'tuple',
-        components: [
-          { name: 'dstEid', type: 'uint32' },
-          { name: 'to', type: 'bytes32' },
-          { name: 'amountLD', type: 'uint256' },
-          { name: 'minAmountLD', type: 'uint256' },
-          { name: 'extraOptions', type: 'bytes' },
-          { name: 'composeMsg', type: 'bytes' },
-          { name: 'oftCmd', type: 'bytes' },
-        ],
-      },
-      { name: 'payInLzToken', type: 'bool' },
-    ],
-    outputs: [
-      {
-        name: 'fee',
-        type: 'tuple',
-        components: [
-          { name: 'nativeFee', type: 'uint256' },
-          { name: 'lzTokenFee', type: 'uint256' },
-        ],
-      },
-    ],
-  },
-  {
-    type: 'function',
-    name: 'sendToken',
-    stateMutability: 'payable',
-    inputs: [
-      {
-        name: '_sendParam',
-        type: 'tuple',
-        components: [
-          { name: 'dstEid', type: 'uint32' },
-          { name: 'to', type: 'bytes32' },
-          { name: 'amountLD', type: 'uint256' },
-          { name: 'minAmountLD', type: 'uint256' },
-          { name: 'extraOptions', type: 'bytes' },
-          { name: 'composeMsg', type: 'bytes' },
-          { name: 'oftCmd', type: 'bytes' },
-        ],
-      },
-      {
-        name: '_fee',
-        type: 'tuple',
-        components: [
-          { name: 'nativeFee', type: 'uint256' },
-          { name: 'lzTokenFee', type: 'uint256' },
-        ],
-      },
-      { name: '_refundAddress', type: 'address' },
-    ],
-    outputs: [
-      { name: 'msgReceipt', type: 'tuple', components: [] },
-      { name: 'oftReceipt', type: 'tuple', components: [] },
-      { name: 'ticket', type: 'tuple', components: [] },
-    ],
   },
 ] as const
 
@@ -217,19 +88,16 @@ function friendlyTxError(err: unknown): string {
 
 type Action = 'approve' | 'bridge' | null
 
-type BridgeTx = {
-  id: string
-  amount: string
-  account: string
-  txHash: string
-  timestamp: string
-}
-
 export default function Page() {
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
 
   const { address, isConnected } = useAccount()
+
+  // ✅ React Query for recent txs + logging
+  const txQuery = useBridgeTransactions(address)
+  const createTx = useCreateBridgeTransaction(address)
+
   const chainId = useChainId()
   const { connect, status: connectStatus, error: connectError } = useConnect()
   const { disconnect } = useDisconnect()
@@ -244,10 +112,6 @@ export default function Page() {
   const [activeAction, setActiveAction] = useState<Action>(null)
   const [lastGasEstimate, setLastGasEstimate] = useState<bigint | null>(null)
   const [lastSimError, setLastSimError] = useState<string | null>(null)
-
-  const [txs, setTxs] = useState<BridgeTx[]>([])
-  const [txsLoading, setTxsLoading] = useState(false)
-  const [txsError, setTxsError] = useState<string | null>(null)
 
   const [pendingBridgeHash, setPendingBridgeHash] = useState<`0x${string}` | null>(null)
   const [pendingApproveHash, setPendingApproveHash] = useState<`0x${string}` | null>(null)
@@ -369,42 +233,12 @@ export default function Page() {
     link: { color: '#1E3A8A', textDecoration: 'underline' } as const,
   }
 
-  async function fetchTxs(account?: string) {
-    setTxsLoading(true)
-    setTxsError(null)
-
-    try {
-      const backend = process.env.NEXT_PUBLIC_BACKEND_URL
-      if (!backend) throw new Error('NEXT_PUBLIC_BACKEND_URL is not set')
-
-      const url = new URL(`${backend}/bridge-transactions`)
-      if (account) url.searchParams.set('account', account)
-
-      const res = await fetch(url.toString())
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-
-      const data = (await res.json()) as BridgeTx[]
-      setTxs(data)
-    } catch (e: any) {
-      setTxsError(e?.message ?? 'Failed to load transactions')
-    } finally {
-      setTxsLoading(false)
-    }
-  }
-
-  // ✅ Only run after mount (prevents odd hydration-edge behavior), and never changes hook count
-  useEffect(() => {
-    if (!mounted) return
-    if (address) fetchTxs(address)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mounted, address])
-
   const chainLabel =
     chainId === sepolia.id
       ? 'Sepolia'
       : chainId === 1
         ? 'Ethereum Mainnet'
-        : chainId === arbitrumSepolia.id
+        : chainId === 421614
           ? 'Arbitrum Sepolia'
           : 'Unknown'
 
@@ -436,10 +270,10 @@ export default function Page() {
   const decimals = Number(tokenDecimals ?? 6)
 
   const { data: tokenSymbol } = useReadContract({
-  abi: erc20Abi,
-  address: tokenAddress,
-  functionName: 'symbol',
-  query: { enabled: Boolean(mounted && poolToken) },
+    abi: erc20Abi,
+    address: tokenAddress,
+    functionName: 'symbol',
+    query: { enabled: Boolean(mounted && poolToken) },
   })
 
   const symbol = (tokenSymbol ?? 'USDC') as string
@@ -643,34 +477,26 @@ export default function Page() {
     }
   }, [receipt, pendingBridgeHash])
 
+  // ✅ Log tx to backend via React Query mutation + invalidate
   useEffect(() => {
     if (!receipt || receipt.status !== 'success' || !address) return
     if (!pendingBridgeHash) return
     if (receipt.transactionHash !== pendingBridgeHash) return
 
-    const backend = process.env.NEXT_PUBLIC_BACKEND_URL
-    if (!backend) return
-
-    fetch(`${backend}/bridge-transactions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    createTx
+      .mutateAsync({
         amount,
         account: address,
         txHash: receipt.transactionHash,
         timestamp: new Date().toISOString(),
-      }),
-    })
-      .then(() => fetchTxs(address))
+      })
       .catch(() => {
         toast.warning('Bridge succeeded, but logging failed', {
           description: 'Could not save this transaction to the backend. Try Refresh.',
         })
       })
       .finally(() => {
-        if (receipt.status === 'success' || receipt.status === 'reverted') {
-          setPendingBridgeHash(null)
-        }
+        setPendingBridgeHash(null)
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receipt, address, pendingBridgeHash])
@@ -1053,7 +879,7 @@ export default function Page() {
 
                 {/* ✅ NEW: Approved spending cap display */}
                 <div style={{ marginTop: 10, fontSize: 13, color: '#344054' }}>
-                   Approved spending cap: <b>{chainId === sepolia.id ? `${prettyAllowance} ${symbol}` : '—'}</b>
+                  Approved spending cap: <b>{chainId === sepolia.id ? `${prettyAllowance} ${symbol}` : '—'}</b>
                 </div>
 
                 {pendingBridgeHash && (
@@ -1074,8 +900,7 @@ export default function Page() {
                 )}
 
                 <div style={{ marginTop: 10, fontSize: 13, color: '#344054' }}>
-                  Estimated fee:{' '}
-                  <b>{feeQuoteBusy ? 'Quoting…' : nativeFee ? `${formatUnits(nativeFee, 18)} ETH` : '—'}</b>
+                  Estimated fee: <b>{feeQuoteBusy ? 'Quoting…' : nativeFee ? `${formatUnits(nativeFee, 18)} ETH` : '—'}</b>
                 </div>
 
                 {feeQuoteError && (
@@ -1120,26 +945,34 @@ export default function Page() {
 
             <div style={{ height: 18 }} />
 
+            {/* ✅ Recent txs via React Query */}
             <div style={styles.card}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <h2 style={{ margin: 0, fontSize: 16 }}>Recent Bridge Transactions</h2>
                 <button
-                  onClick={() => fetchTxs(address)}
-                  disabled={txsLoading}
-                  style={{ ...styles.btnSecondary, ...(txsLoading ? styles.btnDisabled : {}) }}
+                  onClick={() => txQuery.refetch()}
+                  disabled={txQuery.isFetching}
+                  style={{ ...styles.btnSecondary, ...(txQuery.isFetching ? styles.btnDisabled : {}) }}
                 >
-                  Refresh
+                  {txQuery.isFetching ? 'Refreshing…' : 'Refresh'}
                 </button>
               </div>
 
-              {txsLoading && <p style={{ marginTop: 12, color: '#667085' }}>Loading…</p>}
-              {txsError && <div style={{ ...styles.alert, marginTop: 12 }}>{txsError}</div>}
+              {!address && <p style={{ marginTop: 12, color: '#667085' }}>Connect your wallet to view transactions.</p>}
 
-              {!txsLoading && !txsError && txs.length === 0 && (
+              {address && txQuery.isLoading && <p style={{ marginTop: 12, color: '#667085' }}>Loading…</p>}
+
+              {address && txQuery.isError && (
+                <div style={{ ...styles.alert, marginTop: 12 }}>
+                  {(txQuery.error as Error)?.message ?? 'Failed to load transactions'}
+                </div>
+              )}
+
+              {address && !txQuery.isLoading && !txQuery.isError && (txQuery.data?.length ?? 0) === 0 && (
                 <p style={{ marginTop: 12, color: '#667085' }}>No bridge transactions yet.</p>
               )}
 
-              {txs.length > 0 && (
+              {address && (txQuery.data?.length ?? 0) > 0 && (
                 <div style={{ marginTop: 12, overflowX: 'auto' }}>
                   <table style={styles.table}>
                     <thead>
@@ -1151,8 +984,8 @@ export default function Page() {
                       </tr>
                     </thead>
                     <tbody>
-                      {txs.map((t) => (
-                        <tr key={t.id}>
+                      {txQuery.data!.map((t) => (
+                        <tr key={t.txHash}>
                           <td style={styles.td}>{new Date(t.timestamp).toLocaleString()}</td>
                           <td style={styles.td}>{t.amount}</td>
                           <td style={{ ...styles.td, ...styles.mono }}>
